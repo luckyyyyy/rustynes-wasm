@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RustyNES - NES Emulator</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #1a1a2e;
+            color: #eee;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        h1 {
+            font-size: 2em;
+            margin-bottom: 10px;
+            background: linear-gradient(135deg, #e94560, #0f3460);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            color: transparent;
+            text-shadow: none;
+        }
+
+        .subtitle {
+            color: #888;
+            margin-bottom: 20px;
+            font-size: 0.9em;
+        }
+
+        .container {
+            background: #16213e;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .screen-wrapper {
+            background: #000;
+            border: 4px solid #333;
+            border-radius: 8px;
+            padding: 8px;
+            position: relative;
+        }
+
+        canvas {
+            display: block;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            width: 512px;
+            height: 480px;
+            background: #000;
+        }
+
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.7);
+            border-radius: 4px;
+            pointer-events: none;
+            transition: opacity 0.3s;
+        }
+
+        .overlay.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .overlay-text {
+            color: #aaa;
+            font-size: 1.2em;
+            text-align: center;
+        }
+
+        .controls {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .btn {
+            padding: 10px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1em;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-weight: 600;
+        }
+
+        .btn-primary {
+            background: #e94560;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #c73e54;
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background: #0f3460;
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background: #1a4a7a;
+            transform: translateY(-1px);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        .info {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            width: 100%;
+            max-width: 540px;
+        }
+
+        .info-card {
+            background: #1a1a2e;
+            border-radius: 8px;
+            padding: 16px;
+        }
+
+        .info-card h3 {
+            color: #e94560;
+            margin-bottom: 8px;
+            font-size: 0.9em;
+        }
+
+        .info-card table {
+            width: 100%;
+            font-size: 0.85em;
+        }
+
+        .info-card td {
+            padding: 2px 0;
+        }
+
+        .info-card td:first-child {
+            color: #888;
+            width: 60px;
+        }
+
+        .info-card td:last-child {
+            color: #ccc;
+            font-family: monospace;
+        }
+
+        .status {
+            font-size: 0.85em;
+            color: #666;
+        }
+
+        .fps {
+            color: #4ecca3;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>🎮 NES 模拟器</h1>
+    <p class="subtitle">NES Emulator | Rust + WebAssembly</p>
+
+    <div class="container">
+        <div class="screen-wrapper">
+            <canvas id="screen" width="256" height="240"></canvas>
+            <div class="overlay" id="overlay">
+                <div class="overlay-text">
+                    请加载 .nes ROM 文件开始游戏
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <label class="btn btn-primary" for="rom-input" id="load-label">
+                📂 加载 ROM
+            </label>
+            <input type="file" id="rom-input" accept=".nes">
+            <button class="btn btn-secondary" id="btn-reset" disabled>🔄 重置</button>
+            <button class="btn btn-secondary" id="btn-pause" disabled>⏸️ 暂停</button>
+            <button class="btn btn-secondary" id="btn-mute">🔊 音量</button>
+        </div>
+
+        <div class="controls" style="margin-top: -8px;">
+            <label style="color:#888;font-size:0.85em;">🔈</label>
+            <input type="range" id="volume-slider" min="0" max="100" value="50" style="width:200px;accent-color:#e94560;">
+            <label style="color:#888;font-size:0.85em;">🔊</label>
+        </div>
+
+        <div class="info">
+            <div class="info-card">
+                <h3>🎮 玩家1 键盘</h3>
+                <table>
+                    <tr><td>方向</td><td>↑ ↓ ← →</td></tr>
+                    <tr><td>A</td><td>Z</td></tr>
+                    <tr><td>B</td><td>X</td></tr>
+                    <tr><td>Start</td><td>Enter</td></tr>
+                    <tr><td>Select</td><td>Shift</td></tr>
+                </table>
+            </div>
+            <div class="info-card">
+                <h3>🎮 玩家2 键盘</h3>
+                <table>
+                    <tr><td>方向</td><td>W A S D</td></tr>
+                    <tr><td>A</td><td>J</td></tr>
+                    <tr><td>B</td><td>K</td></tr>
+                    <tr><td>Start</td><td>U</td></tr>
+                    <tr><td>Select</td><td>I</td></tr>
+                </table>
+            </div>
+            <div class="info-card">
+                <h3>📊 状态</h3>
+                <table>
+                    <tr><td>FPS</td><td id="fps-display" class="fps">--</td></tr>
+                    <tr><td>状态</td><td id="status-display">等待加载</td></tr>
+                    <tr><td>ROM</td><td id="rom-display">未加载</td></tr>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import init, { WasmNes } from './pkg/rustynes_wasm.js';
+
+        let nes = null;
+        let animFrame = null;
+        let paused = false;
+        let frameCount = 0;
+        let lastFpsTime = performance.now();
+        let wasmInstance = null;
+
+        // Audio
+        let audioCtx = null;
+        let gainNode = null;
+        let muted = false;
+
+        const canvas = document.getElementById('screen');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('overlay');
+        const btnReset = document.getElementById('btn-reset');
+        const btnPause = document.getElementById('btn-pause');
+        const btnMute = document.getElementById('btn-mute');
+        const volumeSlider = document.getElementById('volume-slider');
+        const romInput = document.getElementById('rom-input');
+        const fpsDisplay = document.getElementById('fps-display');
+        const statusDisplay = document.getElementById('status-display');
+        const romDisplay = document.getElementById('rom-display');
+
+        // Player 1 key mapping
+        // 0=A, 1=B, 2=Select, 3=Start, 4=Up, 5=Down, 6=Left, 7=Right
+        const keyMapP1 = {
+            'z': 0, 'Z': 0,           // A
+            'x': 1, 'X': 1,           // B
+            'Shift': 2,               // Select
+            'Enter': 3,               // Start
+            'ArrowUp': 4,             // Up
+            'ArrowDown': 5,            // Down
+            'ArrowLeft': 6,            // Left
+            'ArrowRight': 7,           // Right
+        };
+
+        // Player 2 key mapping
+        const keyMapP2 = {
+            'j': 0, 'J': 0,           // A
+            'k': 1, 'K': 1,           // B
+            'i': 2, 'I': 2,           // Select
+            'u': 3, 'U': 3,           // Start
+            'w': 4, 'W': 4,           // Up
+            's': 5, 'S': 5,           // Down
+            'a': 6, 'A': 6,           // Left
+            'd': 7, 'D': 7,           // Right
+        };
+
+        function initAudio() {
+            if (audioCtx) return;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
+            gainNode = audioCtx.createGain();
+            gainNode.gain.value = volumeSlider.value / 100;
+            gainNode.connect(audioCtx.destination);
+        }
+
+        function playAudioSamples(samples) {
+            if (!audioCtx || !samples || samples.length === 0) return;
+
+            const buffer = audioCtx.createBuffer(1, samples.length, 44100);
+            const channel = buffer.getChannelData(0);
+            channel.set(samples);
+
+            const source = audioCtx.createBufferSource();
+            source.buffer = buffer;
+            source.connect(gainNode);
+
+            // Schedule playback to maintain a steady stream
+            const duration = samples.length / 44100;
+            const now = audioCtx.currentTime;
+            // Add a small offset to prevent gaps
+            source.start(now);
+        }
+
+        async function main() {
+            wasmInstance = await init();
+            statusDisplay.textContent = 'WASM 已加载';
+
+            volumeSlider.addEventListener('input', () => {
+                if (gainNode) {
+                    gainNode.gain.value = volumeSlider.value / 100;
+                }
+                if (parseInt(volumeSlider.value) === 0) {
+                    btnMute.textContent = '🔇 静音';
+                    muted = true;
+                } else {
+                    btnMute.textContent = '🔊 音量';
+                    muted = false;
+                }
+            });
+
+            btnMute.addEventListener('click', () => {
+                muted = !muted;
+                if (gainNode) {
+                    if (muted) {
+                        gainNode.gain.value = 0;
+                        btnMute.textContent = '🔇 静音';
+                    } else {
+                        gainNode.gain.value = volumeSlider.value / 100;
+                        btnMute.textContent = '🔊 音量';
+                    }
+                }
+            });
+
+            romInput.addEventListener('change', async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                try {
+                    const data = new Uint8Array(await file.arrayBuffer());
+
+                    if (animFrame) {
+                        cancelAnimationFrame(animFrame);
+                        animFrame = null;
+                    }
+
+                    // Init audio on user gesture (required by browsers)
+                    initAudio();
+                    if (audioCtx.state === 'suspended') {
+                        await audioCtx.resume();
+                    }
+
+                    nes = new WasmNes(data);
+
+                    overlay.classList.add('hidden');
+                    btnReset.disabled = false;
+                    btnPause.disabled = false;
+                    paused = false;
+                    btnPause.textContent = '⏸️ 暂停';
+                    romDisplay.textContent = file.name;
+                    statusDisplay.textContent = '运行中';
+
+                    frameCount = 0;
+                    lastFpsTime = performance.now();
+
+                    runFrame();
+                } catch (err) {
+                    alert('加载ROM失败: ' + err);
+                    statusDisplay.textContent = '加载失败';
+                }
+            });
+
+            btnReset.addEventListener('click', () => {
+                if (nes) {
+                    nes.reset();
+                    if (paused) {
+                        paused = false;
+                        btnPause.textContent = '⏸️ 暂停';
+                        runFrame();
+                    }
+                    statusDisplay.textContent = '运行中';
+                }
+            });
+
+            btnPause.addEventListener('click', () => {
+                if (!nes) return;
+                paused = !paused;
+                if (paused) {
+                    if (animFrame) {
+                        cancelAnimationFrame(animFrame);
+                        animFrame = null;
+                    }
+                    btnPause.textContent = '▶️ 继续';
+                    statusDisplay.textContent = '已暂停';
+                } else {
+                    btnPause.textContent = '⏸️ 暂停';
+                    statusDisplay.textContent = '运行中';
+                    runFrame();
+                }
+            });
+
+            // Keyboard input (Player 1 + Player 2)
+            document.addEventListener('keydown', (e) => {
+                if (!nes) return;
+                const btn1 = keyMapP1[e.key];
+                if (btn1 !== undefined) {
+                    e.preventDefault();
+                    nes.set_button(btn1, true);
+                }
+                const btn2 = keyMapP2[e.key];
+                if (btn2 !== undefined) {
+                    e.preventDefault();
+                    nes.set_button_p2(btn2, true);
+                }
+            });
+
+            document.addEventListener('keyup', (e) => {
+                if (!nes) return;
+                const btn1 = keyMapP1[e.key];
+                if (btn1 !== undefined) {
+                    e.preventDefault();
+                    nes.set_button(btn1, false);
+                }
+                const btn2 = keyMapP2[e.key];
+                if (btn2 !== undefined) {
+                    e.preventDefault();
+                    nes.set_button_p2(btn2, false);
+                }
+            });
+        }
+
+        function runFrame() {
+            if (paused || !nes) return;
+
+            nes.step_frame();
+
+            // Read frame buffer from WASM memory
+            const ptr = nes.frame_buffer_ptr();
+            const len = nes.frame_buffer_len();
+            const memory = wasmInstance.memory;
+            const frameData = new Uint8ClampedArray(memory.buffer, ptr, len);
+            const imageData = new ImageData(frameData, 256, 240);
+            ctx.putImageData(imageData, 0, 0);
+
+            // Drain audio from APU and play
+            nes.drain_audio();
+            const audioPtr = nes.audio_buffer_ptr();
+            const audioLen = nes.audio_buffer_len();
+            if (audioLen > 0) {
+                const audioData = new Float32Array(memory.buffer, audioPtr, audioLen);
+                // Copy before WASM memory might move
+                const samples = new Float32Array(audioData);
+                playAudioSamples(samples);
+            }
+
+            // FPS counter
+            frameCount++;
+            const now = performance.now();
+            if (now - lastFpsTime >= 1000) {
+                fpsDisplay.textContent = frameCount.toString();
+                frameCount = 0;
+                lastFpsTime = now;
+            }
+
+            animFrame = requestAnimationFrame(runFrame);
+        }
+
+        main();
+    </script>
+</body>
+</html>

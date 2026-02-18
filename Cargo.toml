@@ -1,0 +1,36 @@
+[package]
+name = "rustynes-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "A cycle-stepping NES emulator written in Rust, compiled to WebAssembly and playable in the browser"
+repository = "https://github.com/luckyyyyy/rustynes-wasm"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "console",
+    "Window",
+    "Document",
+    "HtmlCanvasElement",
+    "CanvasRenderingContext2d",
+    "ImageData",
+    "KeyboardEvent",
+    "AudioContext",
+    "AudioBufferSourceNode",
+    "AudioBuffer",
+    "GainNode",
+    "OscillatorNode",
+    "OscillatorType",
+    "AudioDestinationNode",
+    "ScriptProcessorNode",
+    "AudioProcessingEvent",
+] }
+
+[profile.release]
+opt-level = 3
+lto = true
